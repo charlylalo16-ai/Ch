@@ -1,0 +1,231 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Quiroga Digital · uso de la ubicación</title>
+<style>
+@font-face{font-family:'Jak';src:url('../build/assets/jakarta.woff2');font-weight:200 800}
+@font-face{font-family:'FA';src:url('../build/assets/fa-solid.woff2');font-weight:900}
+html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
+</style></head><body><canvas id="c"></canvas>
+<script>
+// Video para Google Play: para qué usa Quiroga Digital la ubicación.
+// Las pantallas del teléfono son capturas REALES de la app (datos ficticios). Los cuadros del sistema
+// Android (permiso, notificación, pantalla de bloqueo) se dibujan aquí como los muestra Android.
+const W = 1080, H = 1920, FPS = 30, DUR = 45;
+const C = { AZUL: '#002068', AZUL3: '#001040', ROSA: '#e2007c', ROSA2: '#b50062', BL: '#ffffff' };
+const cv = document.getElementById('c'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), lerp = (a, b, t) => a + (b - a) * t, prog = (t, a, b) => clamp((t - a) / (b - a));
+const E = { outC: t => 1 - Math.pow(1 - t, 3), inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2, outBack: t => { const s = 1.5; return 1 + (s + 1) * Math.pow(t - 1, 3) + s * Math.pow(t - 1, 2); } };
+function rr(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
+function font(s, w = 700) { g.font = `${w} ${s}px Jak`; }
+function wrap(txt, maxw) { const words = txt.split(' '), lines = []; let cur = ''; for (const w_ of words) { const t = cur ? cur + ' ' + w_ : w_; if (g.measureText(t).width > maxw && cur) { lines.push(cur); cur = w_; } else cur = t; } if (cur) lines.push(cur); return lines; }
+function text(txt, x, y, size, col, weight = 700, align = 'center', maxw = 960, lh = 1.22) {
+  font(size, weight); g.fillStyle = col; g.textAlign = align; g.textBaseline = 'top'; const L = wrap(txt, maxw);
+  L.forEach((l, i) => g.fillText(l, x, y + i * size * lh)); return y + L.length * size * lh;
+}
+function icon(ch, x, y, s, col) { g.font = `900 ${s}px FA`; g.fillStyle = col; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, x, y); }
+const IC = { pin: '', lock: '', truck: '', shield: '', flag: '', check: '', ban: '', stop: '', mapmark: '', globe: '', wifi: '', bat: '', signal: '' };
+
+// ---------------------------------------------------------------- imágenes
+const IMG = {}; const names = ['geocerca', 'mapa_0', 'mapa_1', 'mapa_2', 'mapa_3', 'mapa_4', 'mapa_5', 'alerta', 'reporte', 'chofer_inactivo', 'chofer_activo', 'chofer_detenido'];
+let META = {};
+const load = (src) => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.src = src; });
+window.ready = (async () => {
+  for (const n of names) IMG[n] = await load('../build/ubic/' + n + '.png');
+  IMG.logo = await load('../build/assets/logo-blanco.png');
+  META = window.__META || {};
+  await document.fonts.load('700 40px Jak'); await document.fonts.load('900 40px FA'); return true;
+})();
+
+// ---------------------------------------------------------------- teléfono
+const SW = 412, SH = 892;                       // pantalla en px CSS de la app
+function phone(cx, top, s, drawScreen, alpha = 1) {
+  const w = SW * s, h = SH * s, b = 16 * s / 1.42, x = cx - w / 2, y = top;
+  g.save(); g.globalAlpha = alpha;
+  g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 60; g.shadowOffsetY = 24;
+  rr(g, x - b, y - b, w + 2 * b, h + 2 * b, 64 * s / 1.42); g.fillStyle = '#111318'; g.fill(); g.shadowColor = 'transparent';
+  rr(g, x - b + 3, y - b + 3, w + 2 * b - 6, h + 2 * b - 6, 61 * s / 1.42); g.strokeStyle = '#2b2f38'; g.lineWidth = 3; g.stroke();
+  g.save(); rr(g, x, y, w, h, 48 * s / 1.42); g.clip();
+  g.translate(x, y); g.scale(s, s); drawScreen(); g.restore();
+  // cámara
+  g.beginPath(); g.arc(cx, y + 14 * s, 6 * s, 0, 7); g.fillStyle = '#05060a'; g.fill();
+  g.restore();
+  return { x, y, s };
+}
+// dentro de la pantalla (unidades CSS 412x892)
+function scr(name, a = 1) { if (a <= 0) return; g.save(); g.globalAlpha *= a; g.drawImage(IMG[name], 0, 0, SW, SH); g.restore(); }
+function finger(x, y, t0, t) {   // toque: aparece, presiona, suelta
+  const p = prog(t, t0 - .45, t0 + .45); if (p <= 0 || p >= 1) return;
+  const a = p < .25 ? p / .25 : p > .8 ? (1 - p) / .2 : 1, press = Math.exp(-Math.pow((p - .5) / .12, 2));
+  g.save(); g.globalAlpha *= a;
+  if (p > .45) { const q = prog(p, .45, 1); g.beginPath(); g.arc(x, y, 14 + 40 * q, 0, 7); g.fillStyle = `rgba(255,255,255,${.45 * (1 - q)})`; g.fill(); }
+  g.beginPath(); g.arc(x, y, 22 - 5 * press, 0, 7); g.fillStyle = 'rgba(255,255,255,.85)'; g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 14; g.fill();
+  g.lineWidth = 2; g.strokeStyle = 'rgba(0,0,0,.18)'; g.stroke(); g.restore();
+}
+function mrect(name, key) { const r = (META[name] || {})[key]; return r || [206, 640, 338, 53]; }
+
+// ---- diálogo de permiso de Android (Material 3, Android 12+)
+function permDialog(a, tapT, t) {
+  if (a <= 0) return;
+  g.save(); g.fillStyle = `rgba(0,0,0,${.45 * a})`; g.fillRect(0, 0, SW, SH);
+  const sc = lerp(.92, 1, E.outC(a)); g.globalAlpha = a; g.translate(SW / 2, SH / 2); g.scale(sc, sc); g.translate(-SW / 2, -SH / 2);
+  const w = 330, x = (SW - w) / 2, h = 470, y = (SH - h) / 2;
+  rr(g, x, y, w, h, 28); g.fillStyle = '#F2EEF6'; g.fill();
+  g.font = '900 22px FA'; g.fillStyle = '#4A5BA8'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(IC.pin, SW / 2, y + 34);
+  g.fillStyle = '#1C1B1F'; g.textBaseline = 'top'; font(16.5, 500);
+  const L = wrap('¿Permitir que Quiroga Digital acceda a la ubicación de este dispositivo?', w - 48); L.forEach((l, i) => g.fillText(l, SW / 2, y + 60 + i * 22));
+  // precisa / aproximada
+  const ty = y + 140;
+  for (const [i, lab, sel] of [[0, 'Precisa', true], [1, 'Aproximada', false]]) {
+    const cx = SW / 2 + (i ? 62 : -62); g.beginPath(); g.arc(cx, ty + 36, 36, 0, 7); g.fillStyle = sel ? '#D9E2FF' : '#E6E1E9'; g.fill();
+    if (sel) { g.lineWidth = 3; g.strokeStyle = '#4A5BA8'; g.stroke(); g.font = '900 20px FA'; g.fillStyle = '#4A5BA8'; g.textBaseline = 'middle'; g.fillText(IC.pin, cx, ty + 36); }
+    else { g.beginPath(); g.arc(cx, ty + 36, 20, 0, 7); g.fillStyle = 'rgba(74,91,168,.25)'; g.fill(); }
+    g.fillStyle = '#1C1B1F'; font(13, sel ? 700 : 500); g.textBaseline = 'top'; g.fillText(lab, cx, ty + 80);
+  }
+  const btns = ['Mientras la app está en uso', 'Solo esta vez', 'No permitir'];
+  btns.forEach((b, i) => { const by = y + 260 + i * 62; rr(g, x + 22, by, w - 44, 50, 25); g.fillStyle = '#DCE1F9'; g.fill();
+    if (i === 0 && t > tapT - .05 && t < tapT + .35) { rr(g, x + 22, by, w - 44, 50, 25); g.fillStyle = 'rgba(74,91,168,.25)'; g.fill(); }
+    g.fillStyle = '#1C1B1F'; font(14.5, 600); g.textBaseline = 'middle'; g.fillText(b, SW / 2, by + 25); });
+  g.restore();
+  return { x: SW / 2, y: y + 260 + 25 };
+}
+// ---- notificación de Android
+function notif(yOff, dark = false, a = 1) {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha *= a; const x = 10, w = SW - 20, y = 8 + yOff, h = 108;
+  g.shadowColor = 'rgba(0,0,0,.25)'; g.shadowBlur = 18; g.shadowOffsetY = 6;
+  rr(g, x, y, w, h, 22); g.fillStyle = dark ? '#2A2A30' : '#FFFFFF'; g.fill(); g.shadowColor = 'transparent';
+  g.beginPath(); g.arc(x + 30, y + 30, 14, 0, 7); g.fillStyle = C.ROSA2; g.fill();
+  g.font = '900 13px FA'; g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(IC.pin, x + 30, y + 30);
+  const fg = dark ? '#E6E1E5' : '#1C1B1F', fg2 = dark ? '#B9B4BC' : '#5F5B63';
+  g.textAlign = 'left'; g.textBaseline = 'middle'; font(12, 500); g.fillStyle = fg2; g.fillText('Quiroga Digital · Ubicación del camión · ahora', x + 52, y + 30);
+  font(14.5, 700); g.fillStyle = fg; g.fillText('Quiroga Digital · Camión 1', x + 18, y + 58);
+  font(12.5, 500); g.fillStyle = fg2; g.textBaseline = 'top';
+  wrap('Compartiendo la ubicación del camión. Detén la transmisión al terminar tu ruta.', w - 36).slice(0, 2).forEach((l, i) => g.fillText(l, x + 18, y + 70 + i * 16));
+  g.restore();
+}
+function lockScreen(t, a) {
+  if (a <= 0) return;
+  g.save(); g.globalAlpha *= a; const gr = g.createLinearGradient(0, 0, 0, SH); gr.addColorStop(0, '#10131c'); gr.addColorStop(1, '#05060a'); g.fillStyle = gr; g.fillRect(0, 0, SW, SH);
+  g.fillStyle = '#E6E1E5'; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; font(88, 300); g.fillText('8:15', SW / 2, 200);
+  font(16, 500); g.fillText('jueves, 4 de diciembre', SW / 2, 236);
+  g.translate(0, 300); notif(0, true, 1); g.translate(0, -300);
+  g.font = '900 22px FA'; g.fillStyle = '#E6E1E5'; g.textBaseline = 'middle'; g.fillText(IC.lock, SW / 2, SH - 70);
+  font(12, 500); g.fillText('Pantalla apagada · el chofer va manejando', SW / 2, SH - 40);
+  g.restore();
+}
+
+// ---------------------------------------------------------------- textos (español grande + inglés chico)
+const CAP = [
+  [4.0, 9.5, '1', 'Camión de basura en tiempo real', 'Los ciudadanos ven en el mapa por dónde va el camión de basura.', 'Residents see the garbage truck’s live position on a map.'],
+  [9.5, 13.5, '2', 'Solo los choferes comparten su ubicación', 'El chofer del Ayuntamiento elige su camión y toca “Iniciar Transmisión”.', 'Only municipal truck drivers share location. The driver taps “Start Broadcast”.'],
+  [13.5, 18.0, '3', 'Android pide permiso', 'El chofer permite la ubicación “Mientras la app está en uso”.', 'The driver grants location permission (while using the app).'],
+  [18.0, 23.0, '4', 'Siempre hay una notificación visible', 'Mientras se comparte la ubicación, Android muestra esta notificación fija.', 'A persistent notification is shown the whole time location is shared (foreground service).'],
+  [23.0, 29.0, '5', 'Sigue con la pantalla apagada', 'Así el mapa de los ciudadanos no se congela mientras el chofer maneja.', 'It keeps updating with the screen off, so the residents’ map stays current while driving.'],
+  [29.0, 34.0, '6', 'Al terminar la ruta, se detiene', 'Con “Detener Transmisión” se quita la notificación y deja de enviarse la ubicación. Se apaga sola a las 10 horas.', 'Tapping “Stop Broadcast” ends sharing and removes the notification. It also stops automatically after 10 hours.'],
+  [34.0, 40.5, '+', 'Otros usos, solo con la app abierta', 'La ubicación se usa únicamente cuando la persona usa estas funciones.', 'Other uses happen only while the app is open and the user uses these features.'],
+];
+function caption(t) {
+  for (const [a, b, n, title, es, en] of CAP) {
+    const al = Math.min(prog(t, a, a + .45), 1 - prog(t, b - .35, b)); if (al <= 0) continue;
+    g.save(); g.globalAlpha = al; const dy = (1 - E.outC(prog(t, a, a + .6))) * 30;
+    // chip
+    font(30, 800); const lab = n === '+' ? 'ADEMÁS' : 'PASO ' + n, cw = g.measureText(lab).width + 48;
+    rr(g, W / 2 - cw / 2, 78 + dy, cw, 56, 28); g.fillStyle = C.ROSA; g.fill(); g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(lab, W / 2, 107 + dy);
+    let y = text(title, W / 2, 162 + dy, 58, '#fff', 800, 'center', 980, 1.12);
+    y = text(es, W / 2, y + 14, 34, 'rgba(255,255,255,.92)', 500, 'center', 960, 1.25);
+    text(en, W / 2, y + 12, 26, '#9EC3FF', 500, 'center', 960, 1.25);
+    g.restore();
+  }
+}
+function background(t) {
+  const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#002a86'); gr.addColorStop(.55, C.AZUL); gr.addColorStop(1, C.AZUL3); g.fillStyle = gr; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 4; i++) { const r = 260 + i * 140; g.beginPath(); g.arc(W * .85, H * .12, r + 20 * Math.sin(t * .6 + i), 0, 7); g.strokeStyle = 'rgba(255,255,255,.035)'; g.lineWidth = 40; g.stroke(); }
+}
+
+// ---------------------------------------------------------------- escenas
+const S = 1.42, PTOP = 540, PCX = W / 2;
+function mapFrame(t, a, b) { const k = Math.floor(clamp((t - a) / (b - a), 0, .999) * 6); return 'mapa_' + k; }
+function frameAt(t) {
+  background(t);
+  // ---- título
+  if (t < 4.2) {
+    const a = Math.min(prog(t, .1, .7), 1 - prog(t, 3.6, 4.2)); g.save(); g.globalAlpha = a;
+    const lw = 620, lh = lw * IMG.logo.height / IMG.logo.width; g.drawImage(IMG.logo, W / 2 - lw / 2, 430 - E.outC(prog(t, .1, 1)) * 40, lw, lh);
+    g.beginPath(); g.arc(W / 2, 980, 92, 0, 7); g.fillStyle = C.ROSA; g.fill(); icon(IC.pin, W / 2, 984, 92, '#fff');
+    let y = text('¿Para qué usa Quiroga Digital tu ubicación?', W / 2, 1130, 70, '#fff', 800, 'center', 960, 1.12);
+    text('How Quiroga Digital uses location', W / 2, y + 26, 38, '#9EC3FF', 600);
+    g.restore(); return;
+  }
+  caption(t);
+  // ---- teléfono principal (4 a 34.4 s)
+  if (t < 34.6) {
+    const enter = E.outC(prog(t, 3.9, 4.7)), leave = E.inOut(prog(t, 33.9, 34.6));
+    const top = PTOP + (1 - enter) * 600 + leave * 1500;
+    const T_TAP1 = 12.6, T_DLG = 13.7, T_TAP2 = 16.6, T_ACT = 17.15, T_NOT = 18.2, T_LOCK = 23.0, T_UNLOCK = 28.9, T_TAP3 = 31.0;
+    let tapPt = null;
+    const P = phone(PCX, top, S, () => {
+      if (t < 9.5) {
+        const a = 4, b = 9.3, k = clamp((t - a) / (b - a), 0, .9999) * 5, i = Math.floor(k), f = E.inOut(k - i);
+        scr('mapa_' + i); scr('mapa_' + Math.min(5, i + 1), f);
+      } else if (t < T_ACT) {
+        scr('chofer_inactivo', 1);
+        if (t < 10.0) scr('mapa_5', 1 - prog(t, 9.5, 10.0));
+        const da = Math.min(E.outC(prog(t, T_DLG, T_DLG + .35)), 1 - prog(t, T_TAP2 + .25, T_TAP2 + .5));
+        const pt = permDialog(da, T_TAP2, t); if (pt) tapPt = ['dlg', pt];
+      } else if (t < T_LOCK) {
+        scr('chofer_activo');
+        const d = E.outBack(prog(t, T_NOT, T_NOT + .5)); notif(-130 + 130 * d);
+      } else if (t < T_UNLOCK + .4) {
+        scr('chofer_activo'); notif(0);
+        lockScreen(t, Math.min(prog(t, T_LOCK, T_LOCK + .4), 1 - prog(t, T_UNLOCK, T_UNLOCK + .4)));
+      } else {
+        const det = t >= T_TAP3 + .25;
+        scr(det ? 'chofer_detenido' : 'chofer_activo');
+        const up = E.inOut(prog(t, T_TAP3 + .3, T_TAP3 + .75)); if (up < 1) notif(-130 * up);
+      }
+    });
+    // dedos (en coordenadas del lienzo)
+    const toC = (x, y) => [P.x + x * S, P.y + y * S];
+    const b1 = mrect('chofer_inactivo', 'btn'), b3 = mrect('chofer_activo', 'btn');
+    finger(...toC(b1[0], b1[1]), T_TAP1, t);
+    if (tapPt) finger(...toC(tapPt[1].x, tapPt[1].y), T_TAP2, t); else finger(...toC(SW / 2, SH / 2 - 235 + 260 + 25), T_TAP2, t);
+    finger(...toC(b3[0], b3[1]), T_TAP3, t);
+    // recuadro: lo que ven los ciudadanos mientras la pantalla del chofer está apagada
+    const ia = Math.min(prog(t, T_LOCK + .5, T_LOCK + 1.0), 1 - prog(t, T_UNLOCK - .3, T_UNLOCK + .1));
+    if (ia > 0) {
+      g.save(); g.globalAlpha = ia; const iw = 300, ih = iw * SH / SW * .62, ix = W - iw - 40, iy = 1340 - (1 - E.outC(ia)) * 40;
+      g.shadowColor = 'rgba(0,0,0,.5)'; g.shadowBlur = 40; rr(g, ix - 8, iy - 58, iw + 16, ih + 66, 26); g.fillStyle = '#fff'; g.fill(); g.shadowColor = 'transparent';
+      g.fillStyle = C.AZUL; font(22, 800); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Lo que ven los ciudadanos', ix + iw / 2, iy - 30);
+      g.save(); rr(g, ix, iy, iw, ih, 18); g.clip();
+      const k = ((t - T_LOCK) * 1.1) % 6, i = Math.floor(k), f = E.inOut(k - i);
+      const sc = iw / SW; g.translate(ix, iy); g.scale(sc, sc); g.translate(0, -60);
+      scr('mapa_' + i); scr('mapa_' + ((i + 1) % 6), f); g.restore(); g.restore();
+    }
+  }
+  // ---- otros usos: tres teléfonos chicos
+  if (t > 34.2 && t < 40.9) {
+    const items = [['geocerca', 'Confirmar que estás en Quiroga', 'Al abrir la app por primera vez. No se guarda.', 'Check you are in Quiroga (not stored)'],
+                   ['alerta', 'Alerta Mujer', 'Envía tu ubicación al personal de seguridad mientras la alerta está activa.', 'Sends location to security staff during an alert'],
+                   ['reporte', 'Reportes', 'Ubica el problema que reportas (bache, fuga, luminaria).', 'Locates the issue you report']];
+    const fade = 1 - prog(t, 40.3, 40.9);
+    items.forEach(([n, ti, es, en], i) => {
+      const a = E.outC(prog(t, 34.5 + i * .25, 35.2 + i * .25)) * fade; if (a <= 0) return;
+      const s = .70, cx = W / 2 + (i - 1) * 345, top = 600 + (1 - a) * 120;
+      phone(cx, top, s, () => scr(n), a);
+      g.save(); g.globalAlpha = a; let y = text(ti, cx, top + SH * s + 44, 30, '#fff', 800, 'center', 320, 1.1);
+      y = text(es, cx, y + 8, 22, 'rgba(255,255,255,.9)', 500, 'center', 320, 1.25); text(en, cx, y + 6, 19, '#9EC3FF', 500, 'center', 320, 1.25); g.restore();
+    });
+  }
+  // ---- cierre
+  if (t > 40.5) {
+    const a = prog(t, 40.6, 41.3) * (1 - prog(t, 44.4, 45)); g.save(); g.globalAlpha = a;
+    const lw = 560, lh = lw * IMG.logo.height / IMG.logo.width; g.drawImage(IMG.logo, W / 2 - lw / 2, 380, lw, lh);
+    let y = text('Tu ubicación solo se usa para estos servicios del municipio.', W / 2, 760, 56, '#fff', 800, 'center', 940, 1.15);
+    y = text('No vendemos tus datos ni los usamos para publicidad.', W / 2, y + 30, 40, 'rgba(255,255,255,.92)', 600, 'center', 940);
+    y = text('Location is only used for these municipal services. It is never sold or used for advertising.', W / 2, y + 30, 30, '#9EC3FF', 500, 'center', 900, 1.3);
+    rr(g, W / 2 - 330, y + 70, 660, 92, 46); g.fillStyle = C.ROSA; g.fill(); g.fillStyle = '#fff'; font(34, 800); g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('Quiroga Digital', W / 2, y + 116);
+    g.restore();
+  }
+}
+window.NFRAMES = DUR * FPS;
+window.renderFrame = (f) => { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; frameAt(f / FPS); };
+</script></body></html>
