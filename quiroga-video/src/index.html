@@ -3,6 +3,7 @@
 <style>
 @font-face{font-family:'Jak';src:url('../build/assets/jakarta.woff2');font-weight:200 800}
 @font-face{font-family:'FA';src:url('../build/assets/fa-solid.woff2');font-weight:900}
+@font-face{font-family:'FAB';src:url('../build/assets/fa-brands.woff2');font-weight:400}
 html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}
 </style>
 <script src="../build/assets/screens/meta.js"></script>
@@ -366,8 +367,24 @@ function drawOutro(c, t) {
     c.fillStyle = col; c.beginPath(); c.arc(0, 0, 56, 0, 7); c.fill(); icon(c, ic2, 0, 2, 42, '#fff');
     font(c, 28, 700); c.fillStyle = C.TXT; c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.fillText(lab, 0, 102); c.restore();
   });
-  const pp = E.outC(prog(lt, 4.4, 5.1));
-  if (pp > 0) { c.save(); c.globalAlpha = pp; c.translate(CX, (V ? 1660 : 945) + (1 - pp) * 20); font(c, 46, 800); const tw = c.measureText('¡Muy pronto en tu celular!').width; c.fillStyle = C.ROSA; rr(c, -tw / 2 - 44, -46, tw + 88, 92, 46); c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('¡Muy pronto en tu celular!', 0, 3); c.restore(); }
+  const pp = E.outC(prog(lt, 4.0, 4.8));
+  if (pp > 0) { // insignia "Próximamente en Google Play"
+    const bw = V ? 620 : 500, bh = V ? 170 : 128, s = (0.9 + 0.1 * pp) * (1 + 0.025 * Math.sin(Math.max(0, lt - 5) * 3.2) * prog(lt, 5, 5.6));
+    c.save(); c.globalAlpha = pp; c.translate(CX, (V ? 1680 : 990) + (1 - pp) * 24); c.scale(s, s);
+    c.shadowColor = 'rgba(0,32,104,0.35)'; c.shadowBlur = 40; c.shadowOffsetY = 14;
+    c.fillStyle = '#000'; rr(c, -bw / 2, -bh / 2, bw, bh, 26); c.fill(); c.shadowColor = 'transparent';
+    c.strokeStyle = '#a6a6a6'; c.lineWidth = 3; rr(c, -bw / 2, -bh / 2, bw, bh, 26); c.stroke();
+    const gx = -bw / 2 + bh * 0.62, gs = bh * 0.56;
+    const g = c.createLinearGradient(gx - gs / 2, -gs / 2, gx + gs / 2, gs / 2);
+    g.addColorStop(0, '#00d7fe'); g.addColorStop(0.35, '#32a071'); g.addColorStop(0.65, '#ffce00'); g.addColorStop(1, '#ff3a44');
+    c.font = `400 ${gs}px FAB`; c.fillStyle = g; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('\uf3ab', gx, 2);
+    const tx2 = -bw / 2 + bh * 1.12; c.textAlign = 'left'; c.fillStyle = '#fff';
+    font(c, V ? 30 : 23, 600); c.fillText('PRÓXIMAMENTE EN', tx2, -bh * 0.2);
+    font(c, V ? 66 : 50, 700); c.fillText('Google Play', tx2, bh * 0.17);
+    c.restore();
+    const sp = E.outC(prog(lt, 4.6, 5.4)); // brillo que cruza la insignia
+    if (sp > 0 && sp < 1) { c.save(); c.translate(CX, V ? 1680 : 990); rr(c, -bw / 2, -bh / 2, bw, bh, 26); c.clip(); const x = -bw / 2 - 120 + (bw + 240) * sp; const sh = c.createLinearGradient(x - 80, 0, x + 80, 0); sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.5, 'rgba(255,255,255,.28)'); sh.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = sh; c.fillRect(-bw, -bh, bw * 2, bh * 2); c.restore(); }
+  }
   c.restore();
 }
 
@@ -397,5 +414,5 @@ async function renderFrame(f) {
   const fo = prog(t, DUR - 0.6, DUR - 0.02); if (fo > 0) { out.fillStyle = `rgba(255,255,255,${fo})`; out.fillRect(0, 0, W, H); }
 }
 window.renderFrame = renderFrame; window.NFRAMES = DUR * FPS;
-window.ready = (async () => { await document.fonts.load('800 40px Jak'); await document.fonts.load('900 20px FA'); await document.fonts.ready; await Promise.all([A + 'logo-blanco.png', A + 'logo-color.png', A + 'icon.png'].map(load)); return true; })();
+window.ready = (async () => { await document.fonts.load('800 40px Jak'); await document.fonts.load('900 20px FA'); await document.fonts.load('400 20px FAB', '\uf3ab'); await document.fonts.ready; await Promise.all([A + 'logo-blanco.png', A + 'logo-color.png', A + 'icon.png'].map(load)); return true; })();
 </script></body></html>

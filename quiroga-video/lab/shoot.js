@@ -28,7 +28,7 @@ const LF = path.join(C, 'leaflet-1.9.4/package/dist');
     if (u.includes('leaflet') && u.endsWith('leaflet.css')) return ok(path.join(LF, 'leaflet.css'), 'text/css');
     if (u.includes('leaflet') && u.endsWith('leaflet.js')) return ok(path.join(LF, 'leaflet.js'), 'text/javascript');
     if (u.includes('/images/') && u.includes('leaflet')) return ok(path.join(LF, 'images', u.split('/images/')[1]), 'image/png');
-    if (/tile|openstreetmap|arcgis|carto/.test(u)) { fs.appendFileSync(path.join(__dirname, 'tiles.log'), u + '\n'); const t = path.join(__dirname, 'tiles', u.replace(/[^a-z0-9]/gi, '_') + '.png'); if (fs.existsSync(t)) return ok(t, 'image/png'); }
+    if (/tile|openstreetmap|arcgis|carto/.test(u)) { const m = u.match(/\/(\d+)\/(\d+)\/(\d+)\.png/); const t = m && path.join(__dirname, 'tiles', `${m[1]}_${m[2]}_${m[3]}.png`); if (t && fs.existsSync(t)) return ok(t, 'image/png'); }
     return route.abort();
   });
   let n = 0;
